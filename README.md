@@ -95,7 +95,7 @@ El proyecto se gestiona mediante **8 Sprints de 2 semanas**:
 | :---: | :--- | :--- | :--- |
 | **1** | 12 Oct – 25 Oct 2026 | Levantamiento de requisitos y documento SRS | Completado |
 | **2** | 26 Oct – 08 Nov 2026 | Diagramas de Casos de Uso y Diagrama Funcional | Completado |
-| **3** | 09 Nov – 22 Nov 2026 | Diagramas de Secuencia y arquitectura base | En curso |
+| **3** | 09 Nov – 22 Nov 2026 | Diagramas de Secuencia y arquitectura base | Completado |
 | **4** | 23 Nov – 06 Dic 2026 | Desarrollo núcleo (BD, APIs base y vistas principales) | Completado |
 | **5** | 07 Dic – 20 Dic 2026 | Módulo de reconocimiento de señas (LSEC → Texto) | En curso |
 | **6** | 21 Dic – 03 Ene 2027 | Procesamiento de voz y respuesta visual (Voz → Visual) | Pendiente |
