@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: senalink
+  config:
+    import: "optional:file:.env[.properties]"
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/senalink}
+    username: ${DB_USER:senalink}
+    password: ${DB_PASSWORD:senalink_dev}
+    hikari:
+      data-source-properties:
+        logServerErrorDetail: false   # los mensajes de error no incluyen datos de las filas
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # la estructura la crea y modifica solo Alembic (backend/alembic)
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  web:
+    resources:
+      add-mappings: false
+  servlet:
+    multipart:
+      max-file-size: 20MB         # tope técnico; la regla de 5 MB (RF-10) se aplica en RecursoService
+      max-request-size: 21MB
+      resolve-lazily: true        # primero se valida la sesión y después se lee el archivo
+
+server:
+  port: ${PORT:8080}
+  address: ${HOST:127.0.0.1}
+  tomcat:
+    max-swallow-size: 50MB
+
+logging:
+  level:
+    # Los errores de restricción SQL incluyen datos de la fila; se convierten en respuestas 409.
+    org.hibernate.orm.jdbc.error: "off"
+
+senalink:
+  secret-key: ${SECRET_KEY:}
+  token-max-horas: 8
+  inactividad-minutos: ${INACTIVIDAD_MINUTOS:15}            # RF-01
+  max-intentos-fallidos: ${MAX_INTENTOS_FALLIDOS:5}         # RF-01
+  bloqueo-minutos: ${BLOQUEO_MINUTOS:15}                    # RF-01
+  bcrypt-rounds: ${BCRYPT_ROUNDS:12}
+  max-recurso-mb: ${MAX_RECURSO_MB:5}                       # RF-10
+  max-expresiones-activas: ${MAX_EXPRESIONES_ACTIVAS:30}    # RF-10
+  min-expresiones-activas: ${MIN_EXPRESIONES_ACTIVAS:20}    # RF-10
+  max-fotogramas: ${MAX_FOTOGRAMAS:30}                      # RF-02
+  dim-vector: ${DIM_VECTOR:225}                             # vector de las muestras guardadas, no del WebSocket
+  storage-dir: ${STORAGE_DIR:../backend/storage}
+  inferencia-url: ${INFERENCIA_URL:http://127.0.0.1:8001}    # servicio interno que clasifica las señas
+  umbral-confianza: ${UMBRAL_CONFIANZA:0.80}                # RF-03
+  confirmaciones: ${CONFIRMACIONES:3}                       # RF-03: secuencias seguidas con la misma expresión
+  cors-origins: ${CORS_ORIGINS:http://localhost:5173}

@@ -1,0 +1,20 @@
+# Local configuration and Python environments
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Frontend build and dependencies
+frontend/node_modules/
+frontend/dist/
+
+# Generated local MediaPipe runtime and model files
+frontend/public/mediapipe/wasm/
+frontend/public/models/*.task
+
+# Local storage and trained model artifacts
+backend/storage/*
+!backend/storage/.gitkeep
+backend/models/*.joblib

@@ -27,6 +27,7 @@ Senalink-Sistema-LSEC/
 ├── docs/          # Documentación oficial (SRS, Diagramas UML, Actas Scrum)
 ├── frontend/      # Interfaz web accesible y captura de video/audio
 ├── backend/       # Servidor de aplicaciones, APIs REST y modelos de IA (LSEC/Voz)
+├── spring-backend/ # Orquestador Spring Boot con JPA: API REST y WebSocket
 └── database/      # Scripts SQL, modelo entidad-relación y diccionarios de datos
 ```
 

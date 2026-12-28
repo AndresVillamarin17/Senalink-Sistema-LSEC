@@ -2,6 +2,8 @@
 
 Backend del sistema **SeñaLink** (SRS rev. 1.3). Guarda y protege lo que el SRS pide guardar:
 
+> El navegador se conecta a Spring Boot (`spring-backend/`), que es el orquestador. Aquí están las migraciones, la API original en FastAPI y el clasificador de señas (sección 6).
+
 | Qué se guarda | Dónde | Requisitos del SRS |
 |---|---|---|
 | **Cuentas** de personal y administradores (con contraseña cifrada), sesiones | tablas `usuario`, `sesion` | RF-01, RF-11, RNF-05 |
@@ -80,7 +82,7 @@ Los **archivos** (videos, animaciones, imágenes) se guardan en la carpeta `stor
 
 ```bash
 # 1) Entrar a la carpeta y crear el entorno virtual
-cd senalink-backend
+cd backend
 python -m venv .venv
 source .venv/bin/activate            # Windows (PowerShell): .venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt  # (en producción basta requirements.txt)
@@ -261,11 +263,41 @@ Comprueban, entre otras cosas: bloqueo a los 5 fallos, cierre por inactividad, r
 
 ---
 
-## 6. Qué NO incluye (y decisiones a revisar)
+## 6. Reconocimiento de señas
 
-- **Reconocimiento de señas en tiempo real (RF-03) y entrenamiento del modelo.** Este backend deja listo lo que necesitan: las muestras (`muestra_entrenamiento`), el catálogo, el estado "pendiente de entrenamiento" y `POST /modelo/marcar-entrenado`. Falta el servicio WebSocket que clasifica con scikit-learn y el script de entrenamiento.
+Spring Boot (`spring-backend/`) recibe los landmarks del navegador y consulta aquí un servicio interno que solo clasifica: `app/inferencia.py`. No usa la base de datos ni guarda los landmarks.
+
+**1. Registrar las expresiones** en el catálogo, con su código, texto y recurso visual.
+
+**2. Grabar muestras** con la cámara del equipo. Hacen falta los modelos de MediaPipe en `frontend/public/models`:
+
+```powershell
+pip install -r requirements-captura.txt
+python -m scripts.capturar_muestras --expresion ME_DUELE --usuario admin@uce.edu.ec --cantidad 20
+```
+
+ESPACIO graba una muestra de unos 3 segundos y ESC termina. Solo se guardan números, nunca video. El mínimo técnico es de 5 muestras por expresión y 2 expresiones; para un uso real conviene grabar 20 o más, de varias personas que usen LSEC.
+
+**3. Entrenar.** Muestra la exactitud estimada y las señas que se confunden, y guarda `models/senas.joblib`:
+
+```powershell
+python -m scripts.entrenar_modelo
+```
+
+RNF-03 pide al menos 85 % en total y 70 % en cada expresión. La estimación mezcla muestras de las mismas personas, así que la exactitud con personas nuevas puede ser menor.
+
+**4. Iniciar el clasificador.** Si se reentrena, carga el modelo nuevo sin reiniciarlo:
+
+```powershell
+uvicorn app.inferencia:app --host 127.0.0.1 --port 8001
+```
+
+El preprocesamiento y el vector de características están en `docs/contratos/landmarks.md`, sección 9. El modelo no se sube a Git; use solo archivos entrenados por el equipo, porque `joblib` puede ejecutar código al cargarlos.
+
+## 7. Qué NO incluye (y decisiones a revisar)
+
+- **WebSocket de FastAPI, solo de validación:** `ws://127.0.0.1:8000/ws/reconocimiento` es anterior a Spring Boot; acepta secuencias JSON en el formato de `docs/contratos/landmarks.md`, valida cantidad de puntos, tipos y timestamps, y responde `validation_ack` o un error estructurado. No hace inferencia ni guarda la secuencia. Esta ruta solo admite clientes loopback y orígenes locales configurados; no tiene autenticación JWT ni está preparada para red del hospital. Manténgala local durante desarrollo.
 - **HTTPS/WSS:** la API habla HTTP; en el hospital debe ir detrás de un proxy con certificado (Nginx, Caddy…). Con proxy, arrancar con `uvicorn … --proxy-headers` para registrar la IP real en la bitácora.
-- **Contradicción en el SRS que conviene corregir:** la tabla 3.1.3 dice que el video se procesa en el navegador y solo viajan vectores numéricos (esto es lo que implementa el backend, y lo que asegura RNF-06). Pero RF-02 (3.2.2) y 3.1.4 todavía dicen que se envían *fotogramas* y que el servidor detecta los puntos con MediaPipe. Además, el objetivo específico 2 dice "React en el back-end", y el backend es Python/FastAPI.
 - **Conservación de la bitácora:** el SRS no fija cuántos meses. Como es de solo inserción, solo crece; defina una política con el hospital.
 - **Endurecimiento opcional:** en producción, usar para la API un usuario de PostgreSQL con permisos solo de `INSERT`/`SELECT` sobre `registro_actividad`, y reservar el dueño de las tablas para Alembic.
 - El nombre de usuario escrito en un intento de acceso fallido sin cuenta se guarda en la bitácora (si no parece un usuario, se guarda "(formato no válido)", por si alguien escribió su contraseña en ese campo).
@@ -273,7 +305,7 @@ Comprueban, entre otras cosas: bloqueo a los 5 fallos, cierre por inactividad, r
 
 ---
 
-## 7. Integración con el front-end, paso a paso
+## 8. Integración con el front-end, paso a paso
 
 El front-end (React en Chrome, según el SRS) solo necesita hablar con la API por HTTP. En `frontend-ejemplo/api.js` hay un cliente listo (una función por endpoint) que ya hace lo delicado: guarda el token, lo envía en cada petición, convierte los errores del servidor en texto en español y descarga los recursos visuales con el token. Se probó contra la API real con `frontend-ejemplo/probar_api.mjs`.
 
@@ -308,7 +340,7 @@ async function enviar(textoDelPersonal) {
 
 ---
 
-## 8. Usar una base de datos que ya existe
+## 9. Usar una base de datos que ya existe
 
 Sí se puede. Depende de qué tenga; estos tres casos se probaron con PostgreSQL 16:
 
@@ -331,12 +363,12 @@ Sí se puede. Depende de qué tenga; estos tres casos se probaron con PostgreSQL
 
 ---
 
-## 9. Qué sigue (en orden recomendado)
+## 10. Qué sigue (en orden recomendado)
 
 1. **Poner en marcha este backend** y crear el administrador (sección 2).
 2. **Cargar el catálogo:** 20 a 30 expresiones con su video o animación, validadas por intérpretes de LSEC (RNF-14), y las 27 letras del alfabeto manual (`GET /alfabeto` muestra cuáles faltan).
-3. **Front-end:** inicio de sesión y pantallas de administrador con `api.js` (sección 7).
+3. **Front-end:** inicio de sesión y pantallas de administrador con `api.js` (sección 8).
 4. **Captura en el navegador:** MediaPipe (JavaScript) extrae los 225 valores por fotograma; con una pantalla de administrador se graban muestras (`agregarMuestra`), varias personas y varias veces por seña.
-5. **Servicio de reconocimiento** (WebSocket seguro + scikit-learn) y **script de entrenamiento** que lea `muestra_entrenamiento`, entrene, guarde el modelo y llame a `POST /modelo/marcar-entrenado`. Falta construirlo.
+5. **Muestras reales de LSEC** para entrenar el clasificador (sección 6) y medir su exactitud (RNF-03).
 6. **Pantalla de conversación completa** (RF-12) y evaluación con personal (precisión, tiempos y usabilidad, RNF-01 a RNF-03 y RNF-13).
 7. **Despliegue** en el servidor del hospital con HTTPS y respaldos de la base y de `storage/`.

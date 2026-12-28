@@ -6,6 +6,8 @@ function ReceptionInterface({
   videoRef,
   camaraActiva,
   errorCamara,
+  overlayRef,
+  recognition,
   toggleCamara,
   vozActiva,
   onToggleVoz,
@@ -135,9 +137,17 @@ function ReceptionInterface({
                   <small>Actívala para iniciar la captura del paciente.</small>
                 </div>
               )}
-              {camaraActiva && <span className="camera-live-badge">Cámara activa</span>}
+              {camaraActiva && (
+                <>
+                  <canvas ref={overlayRef} className="landmark-overlay" aria-hidden="true" />
+                  <span className="camera-live-badge">{recognition.capture}</span>
+                </>
+              )}
             </div>
-
+            <p className="recognition-status" role="status" aria-live="polite">
+              {recognition.message}
+            </p>
+            {recognition.server && <p className="server-status">{recognition.server}</p>}
           </div>
         </section>
 

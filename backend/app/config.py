@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # RF-02 / RF-03
     max_fotogramas: int = 30
-    dim_vector: int = 225                   # 2 manos x 21 x 3  +  33 puntos de postura x 3
+    dim_vector: int = 225                   # Vector interno de entrenamiento; no define el JSON WebSocket.
 
     storage_dir: Path = Path("storage")
     cors_origins: list[str] = ["http://localhost:5173"]

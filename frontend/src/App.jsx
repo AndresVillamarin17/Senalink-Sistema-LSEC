@@ -3,7 +3,9 @@ import './App.css';
 import AccessGate from './AccessGate.jsx';
 import PatientDisplay from './components/PatientDisplay.jsx';
 import ReceptionInterface from './components/ReceptionInterface.jsx';
+import { useLandmarkRecognition } from './hooks/useLandmarkRecognition.js';
 
+const ERROR_CAMARA = 'No se pudo acceder a la cámara. Revise los permisos del navegador.';
 const PATIENT_CHANNEL = 'senalink-patient-display';
 const IS_SEPARATE_PATIENT_WINDOW = new URLSearchParams(window.location.search).get('vista') === 'paciente';
 
@@ -30,6 +32,7 @@ function App() {
   const [patientWindowOpen, setPatientWindowOpen] = useState(false);
   const [patientWindowError, setPatientWindowError] = useState('');
   const videoRef = useRef(null);
+  const overlayRef = useRef(null);
   const patientChannelRef = useRef(null);
   const patientWindowRef = useRef(null);
   const currentMessageRef = useRef(respuestaPaciente);
@@ -148,17 +151,33 @@ function App() {
     if (camaraActiva) {
       const stream = videoRef.current?.srcObject;
       stream?.getTracks().forEach((track) => track.stop());
+      if (videoRef.current) videoRef.current.srcObject = null;
       setCamaraActiva(false);
       return;
     }
 
     try {
       setErrorCamara('');
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      if (videoRef.current) videoRef.current.srcObject = stream;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user' },
+      });
+      if (!videoRef.current) throw new Error('No se encontró la vista de cámara.');
+      videoRef.current.srcObject = stream;
+      // Si la cámara se desconecta o se retira el permiso, se detiene la captura.
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (videoRef.current?.srcObject !== stream) return;
+        videoRef.current.srcObject = null;
+        setCamaraActiva(false);
+        setErrorCamara(ERROR_CAMARA);
+      });
+      await videoRef.current.play();
       setCamaraActiva(true);
     } catch {
-      setErrorCamara('No se pudo acceder a la cámara. Verifica los permisos en tu navegador.');
+      const stream = videoRef.current?.srcObject;
+      stream?.getTracks().forEach((track) => track.stop());
+      if (videoRef.current) videoRef.current.srcObject = null;
+      setErrorCamara(ERROR_CAMARA);
     }
   };
 
@@ -167,6 +186,8 @@ function App() {
     setHistorial((prev) => [...prev, crearEntrada('paciente', frase)]);
     hablarTexto(frase);
   };
+
+  const recognition = useLandmarkRecognition(videoRef, overlayRef, camaraActiva, procesarSenaPaciente);
 
   const enviarRespuestaPersonal = (event) => {
     event.preventDefault();
@@ -297,6 +318,8 @@ function App() {
       videoRef={videoRef}
       camaraActiva={camaraActiva}
       errorCamara={errorCamara}
+      overlayRef={overlayRef}
+      recognition={recognition}
       toggleCamara={toggleCamara}
       vozActiva={vozActiva}
       onToggleVoz={() => setVozActiva((active) => !active)}

@@ -12,7 +12,7 @@ from .acciones import Accion, Nivel
 from .config import get_settings
 from .database import SessionLocal, engine
 from .mensajes import traducir_http, traducir_validacion
-from .routers import auth, catalogo, comunicacion, registros, usuarios
+from .routers import auth, catalogo, comunicacion, reconocimiento, registros, usuarios
 from .services import auditoria
 
 
@@ -36,6 +36,8 @@ app.add_middleware(
 
 for modulo in (auth, usuarios, catalogo, comunicacion, registros):
     app.include_router(modulo.router, prefix="/api")
+
+app.include_router(reconocimiento.router, prefix="/ws")
 
 
 @app.exception_handler(StarletteHTTPException)

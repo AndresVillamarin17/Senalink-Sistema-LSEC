@@ -8,7 +8,7 @@
 
 Este contrato fija el orden y significado de los puntos que MediaPipe produce para manos y postura, y el mensaje JSON que el navegador enviará al servidor mediante WebSocket seguro (WSS). La cámara y el procesamiento de imagen permanecen en el navegador. Se transmiten solo coordenadas numéricas, nunca video ni fotogramas. Cada secuencia contiene de 1 a 30 fotogramas, de acuerdo con RF-02. El servidor valida y clasifica los datos en memoria y los descarta al responder, sin persistirlos en la base de datos ni en logs.
 
-El contrato describe transporte, no el vector interno del clasificador. El tamaño y preprocesamiento de características se definirán en el pipeline y serán iguales en entrenamiento e inferencia; esta versión no fija un tamaño de vector.
+El contrato describe transporte, no el vector interno del clasificador. El preprocesamiento que comparten el entrenamiento y la inferencia está en §9.
 
 ## 2. Qué es un landmark
 
@@ -123,10 +123,25 @@ Las coordenadas no se recortan ni cambian de sistema de referencia en la seriali
 La respuesta conserva `sequence_id`, devuelve estado, código cuando se acepta y confianza de 0 a 1. Ejemplo:
 
 ```json
-{"type":"classification_result","schema_version":"1.0","sequence_id":"id-opaco-de-captura","status":"recognized","expression_code":"EXP-001","confidence":0.93}
+{"type":"classification_result","schema_version":"1.0","sequence_id":"id-opaco-de-captura","status":"recognized","expression_code":"ME_DUELE","expression_text":"Me duele","confidence":0.93}
 ```
 
-Estados: `recognized` incluye `expression_code`; `rejected` usa `expression_code: null` para que la interfaz aplique RF-04. Los landmarks no se devuelven. El umbral y confirmación siguen RF-03 (actualmente 0,80 y 3 secuencias consecutivas).
+Estados: `recognized` incluye `expression_code` y `expression_text`; `rejected` usa `null` en ambos para que la interfaz aplique RF-04. Los landmarks no se devuelven. El umbral y la confirmación siguen RF-03 (0,80 y 3 secuencias consecutivas).
+
+Mientras faltan secuencias iguales seguidas para confirmar, el servidor responde:
+
+```json
+{"type":"validation_ack","schema_version":"1.0","sequence_id":"id-opaco-de-captura","status":"validated"}
+```
+
+Los errores llevan `type: "error"`, `code`, `message` en español, `details` y `details_truncated`:
+
+| `code` | Motivo |
+|---|---|
+| `invalid_json` | El mensaje no es JSON. `sequence_id` es `null`. |
+| `invalid_payload` | No cumple este contrato. `details` indica dónde, sin repetir los valores recibidos. |
+| `insufficient_hands` | Menos del 80 % de los fotogramas tiene manos (RF-03). |
+| `model_unavailable` | El clasificador no responde o no hay un modelo entrenado. |
 
 ## 7. Validación y privacidad
 
@@ -135,17 +150,42 @@ Validar versión, tipo, tamaño, cantidad de fotogramas, arreglos de longitud ex
 ## 8. Preparación y compatibilidad
 
 1. Fijar y documentar la versión de MediaPipe Tasks Vision y los modelos utilizados.
-2. Mapear handedness al lado de la persona; corregirlo según la configuración de cámara espejada antes de llenar `left/right`.
+2. Procesar el fotograma sin espejo. En ese caso la etiqueta `Left/Right` de MediaPipe Tasks Vision 1.3.0 ya es la mano de la persona y no se invierte; el espejo se aplica solo a la vista. Si las dos manos llegan con la misma etiqueta, la segunda ocupa el lado libre.
 3. Conservar los índices de §3 y §4 y agrupar hasta 30 fotogramas con `timestamp_ms` enteros, relativos al inicio de la secuencia y estrictamente crecientes. Si dos marcas quedan iguales al convertirlas a milisegundos enteros, omitir ese fotograma.
-4. Compartir entre entrenamiento e inferencia el mismo preprocesamiento (centrado, escala, orientación, muestreo temporal y tratamiento de ausencias) y versionarlo con el modelo.
-5. Documentar después el vector de características de scikit-learn; no se deduce solo de los conteos 21 y 33.
-6. Un cambio de orden, sistema de coordenadas, atributos obligatorios o semántica requiere una versión incompatible nueva.
+4. Compartir entre entrenamiento e inferencia el mismo preprocesamiento (§9) y versionarlo con el modelo.
+5. Un cambio de orden, sistema de coordenadas, atributos obligatorios o semántica requiere una versión incompatible nueva.
 
-## 9. Fuentes técnicas
+## 9. Preprocesamiento y vector de características (versión 1)
+
+Está en `backend/app/senas/preprocesamiento.py` y lo usan por igual el entrenamiento y la inferencia. El modelo guarda la versión; si no coincide, no se carga y hay que reentrenar.
+
+**Matriz de entrada.** Cada fotograma se convierte en 75 puntos con `x`, `y`, `z`, es decir, 225 valores. Es también el formato de `muestra_entrenamiento`:
+
+| Valores | Contenido |
+|---|---|
+| 0 a 62 | Mano izquierda, 21 puntos de §3 |
+| 63 a 125 | Mano derecha, 21 puntos de §3 |
+| 126 a 224 | Postura, 33 puntos de §4, sin `visibility` ni `presence` |
+
+Un punto ausente se guarda como tres ceros. Los puntos de postura con `visibility` menor que 0,5 se tratan como ausentes.
+
+**Limpieza del seguimiento**, en este orden:
+
+1. Se lleva la secuencia a intervalos de tiempo regulares, según `timestamp_ms`.
+2. Se corrige el lado de cada mano, comparando su muñeca con las muñecas de la postura (puntos 15 y 16). Si no son visibles, se usa la posición anterior de cada mano.
+3. Se descarta una mano que salta más de 1,2 anchos de hombros en un fotograma y vuelve.
+4. Se interpolan los huecos de hasta 5 fotogramas. Los más largos se dejan como ausencia.
+5. Se suaviza cada punto con sus vecinos (pesos 1, 2, 1).
+
+**Características.** Se recortan los extremos sin manos y la seña se lleva a 12 pasos. En cada paso y para cada mano se calculan 19 valores: presencia (1), posición de la muñeca respecto al centro de los hombros, dividida para el ancho de hombros (2), y posición de 8 puntos (4, 5, 8, 9, 12, 16, 17 y 20) respecto a la muñeca, dividida para el tamaño de la mano (16). El vector tiene 12 × 2 × 19 = 456 valores y no depende del lugar ni de la distancia a la cámara. No usa `z`, que es menos estable. Como el contrato no incluye el tamaño del video, se asume una imagen 4:3.
+
+**Clasificador.** Regresión logística de scikit-learn. Se rechaza un gesto si queda demasiado lejos de las muestras de la expresión más probable, aunque la probabilidad sea alta. Hacen falta al menos 5 muestras por expresión y 2 expresiones.
+
+## 10. Fuentes técnicas
 
 - [MediaPipe Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker)
 - [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker)
 - [Fuente de landmarks de mano en MediaPipe](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/python/vision/hand_landmarker.py)
-- SRS Señalink revisión 1.5: §§3.1.4, RF-02, RF-03 y RNF-06.
+- SRS Señalink revisión 1.7: §§3.1.4, RF-02, RF-03 y RNF-06.
 
-**Pendiente de revisión del equipo:** confirmar este sobre JSON, la corrección de handedness en modo espejo y el preprocesamiento compartido antes de integrarlo.
+**Pendiente de revisión del equipo:** confirmar este contrato y ajustar el preprocesamiento con muestras reales de LSEC.
